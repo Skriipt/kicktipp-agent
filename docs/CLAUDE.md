@@ -122,6 +122,8 @@ npm run build
 npm test
 ```
 
+Cheerio currently pulls in an older selector parser through `cheerio-select`. The npm override pins `css-what` to 8.1.0 until that dependency supports a patched release. When updating Cheerio, recheck the override with `npm ls css-what`, the parser tests and `npm audit --omit=dev`.
+
 Build before running integration tests that execute `dist/server.js` or the compiled service. Tests cover core parsers/submissions, MCP over stdio/HTTP, configuration/setup and notification scheduling. Use injected providers and local fixture endpoints for repeatable tests; those results do not establish live account or provider acceptance.
 
 When checking the daemon, test authenticated tool calls, rejected unauthenticated calls, per-profile read-only behavior, overlapping calls across two profiles, rejected ambiguous selections, graceful shutdown, persisted reminder state and failed-provider isolation. Verify the actual Compose startup path when changing image, entry-point or volume behavior.
