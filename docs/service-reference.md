@@ -188,7 +188,7 @@ Legacy cache, session and audit files without verified account ownership remain 
 
 ## Development
 
-For local development, use a supported Node.js release from 20.19.0 onward. CI uses Node.js 22 and the container uses Node.js 24.
+The test runner requires Node.js 20 (at least 20.19.0) or Node.js 22.12.0 and newer. Use a supported release for local development. CI uses Node.js 22 and the container uses Node.js 24.
 
 ```bash
 npm ci
