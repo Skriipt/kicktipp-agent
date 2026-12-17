@@ -26,16 +26,12 @@ describe('parseBetArg', () => {
     });
   });
 
-  it('exits on missing vs', () => {
-    expect(() => parseBetArg('Bayern - Dortmund=2:1')).toThrow();
-  });
-
-  it('exits on missing equals', () => {
-    expect(() => parseBetArg('Bayern vs Dortmund 2:1')).toThrow();
-  });
-
-  it('exits on invalid result', () => {
-    expect(() => parseBetArg('Bayern vs Dortmund=abc')).toThrow();
+  it.each([
+    'Bayern - Dortmund=2:1', 'Bayern vs Dortmund 2:1', 'Bayern vs Dortmund=abc',
+    'Bayern vs Dortmund=2.5:1', 'Bayern vs Dortmund=2:1x', 'Bayern vs Dortmund=0x10:0',
+    'Bayern vs Dortmund=1:9007199254740993',
+  ])('rejects malformed or inexact input %s', arg => {
+    expect(() => parseBetArg(arg)).toThrow(/Invalid/);
   });
 
   it('rejects negative goal values', () => {
@@ -60,22 +56,11 @@ describe('matchFixture', () => {
     },
   ];
 
-  it('finds exact match', () => {
-    const r = matchFixture(
-      'FC Bayern München',
-      'Borussia Dortmund',
-      editable,
-    );
-    expect(r.heimName).toBe('heim1');
-  });
-
-  it('is case-insensitive', () => {
-    const r = matchFixture(
-      'fc bayern münchen',
-      'borussia dortmund',
-      editable,
-    );
-    expect(r.heimName).toBe('heim1');
+  it('finds one exact fixture ignoring case and refuses ambiguous matches', () => {
+    const { home, away } = editable[0];
+    expect(matchFixture(home.toLowerCase(), away, editable)).toBe(editable[0]);
+    const other = { home, away, heimName: 'heim3', gastName: 'gast3' };
+    expect(() => matchFixture(home, away, [...editable, other])).toThrow(/ambiguous/i);
   });
 
   it('exits on not found', () => {

@@ -32,22 +32,12 @@ export function parseBetArg(arg: string): {
       `Invalid fixture '${arg}'. Both team names required.`,
     );
   }
-  const parts = result.split(':');
-  if (parts.length !== 2) {
+  const parts = result.split(':').map(part => part.trim());
+  const [h, g] = parts.map(Number);
+  if (parts.length !== 2 || !parts.every(part => /^\d+$/.test(part)) ||
+      !Number.isSafeInteger(h) || !Number.isSafeInteger(g)) {
     throw new Error(
-      `Invalid result '${result}'. Use format H:G (e.g. 2:1)`,
-    );
-  }
-  const h = parseInt(parts[0]);
-  const g = parseInt(parts[1]);
-  if (isNaN(h) || isNaN(g)) {
-    throw new Error(
-      `Invalid result '${result}'. Use format H:G (e.g. 2:1)`,
-    );
-  }
-  if (h < 0 || g < 0) {
-    throw new Error(
-      `Invalid result '${result}'. Goal values must not be negative.`,
+      `Invalid result '${result}'. Use non-negative whole numbers in H:G format (e.g. 2:1).`,
     );
   }
   return { home, away, h, g };
@@ -58,13 +48,16 @@ export function matchFixture(
   away: string,
   editable: EditableMatch[],
 ): EditableMatch {
-  const match = editable.find(
+  const matches = editable.filter(
     (e) =>
       e.home.toLowerCase() === home.toLowerCase() &&
       e.away.toLowerCase() === away.toLowerCase(),
   );
-  if (!match) {
+  if (!matches.length) {
     throw new Error(`No match found for "${home} vs ${away}"`);
   }
-  return match;
+  if (matches.length > 1) {
+    throw new Error(`Ambiguous fixture: "${home} vs ${away}"`);
+  }
+  return matches[0];
 }

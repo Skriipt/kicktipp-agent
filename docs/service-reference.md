@@ -130,6 +130,8 @@ Use HTTP MCP while the daemon is running. For standalone Kicktipp CLI work, stop
 
 `bet` now requires explicit arguments such as `"Home vs Away=2:1"`; there is no terminal grid. Bonus tips use `bet --bonus "Question=Answer"`. Write access must be enabled first. `suggest` previews a slip; `--place` submits it, and `--replace` permits replacing existing tips.
 
+Match scores must contain two non-negative whole numbers separated by a colon. Each fixture, bonus question and answer must match unambiguously. To append answers to a bonus ranking, repeat the question once per new answer. A partial list must fit in the empty slots. To replace the ranking, supply all answers in order in one call. The same rules apply to MCP and dry runs.
+
 `log --undo` restores replaced tips from the latest successful regular submission by the signed-in account. It does not undo bonus tips, Spielleiter submissions, newly added tips without a previous value, or games whose deadline has passed.
 
 ## Operations

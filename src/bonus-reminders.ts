@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as cheerio from 'cheerio';
 import type { DeadlineBonusQuestion } from './analytics/deadline.js';
+import { selectedOptions } from './http/select.js';
 import type { Page } from './http/page.js';
 import { assertReadable } from './http/response.js';
 import { getBonusPredictUrl, getScheduleUrl } from './url.js';
@@ -49,15 +50,9 @@ export async function fetchBonusReminders(page: Page, community: string): Promis
         if (name) names.push(name);
         if (select.is('[disabled]') || select.parents('fieldset[disabled]').length) return;
         editable = true;
-        const options = select.find('option');
-        const marked = options.filter('[selected]');
-        // For a single select, browsers select the last explicitly selected
-        // option, or the first enabled option if none is marked.
-        const chosen = marked.length ? marked.last() : options.filter((___, option) =>
-          !$(option).is('[disabled]') && !$(option).parents('optgroup[disabled]').length).first();
+        const chosen = selectedOptions(select);
         const value = chosen.attr('value') ?? chosen.text();
-        if (!chosen.length || chosen.is('[disabled]') || chosen.parents('optgroup[disabled]').length ||
-          !value.trim() || value === '-1') missingAnswers++;
+        if (!value.trim() || value === '-1') missingAnswers++;
       });
       const id = createHash('sha256').update(JSON.stringify([community, question, names.sort()])).digest('hex');
       questions.push({ id, question, deadline: null, missingAnswers, editable });

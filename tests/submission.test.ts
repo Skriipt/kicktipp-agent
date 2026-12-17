@@ -260,6 +260,7 @@ describe('submission context', () => {
     await placeBets(new Page(new CookieJar(), fetchImpl), 'c', ['A vs B=2:1', 'C vs D=3:0']);
     expect(calls[0].url).not.toContain('spieltagIndex');
     expect(calls.at(-1)?.url).toContain('spieltagIndex=3');
+    expect(lastSubmission('c', 3)?.matchday).toBe(3);
   });
 
   it('refuses an empty submission without a POST', async () => {

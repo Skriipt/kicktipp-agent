@@ -275,6 +275,9 @@ describe('multiple profiles in one compiled service', () => {
     expect(toolError(await rpc(base, 'tools/call', { name: 'place_bets', arguments: { bets: ['alice Home vs Away FC=2:1'] } }))).toMatch(/profile/i);
     expect(requests).toHaveLength(rejectedAt);
     expect(toolError(await rpc(base, 'tools/call', { name: 'place_bets', arguments: { profile: 'bob', bets: ['bob Home vs Away FC=2:1'] } }))).toMatch(/read.only/i);
+    expect(toolError(await rpc(base, 'tools/call', {
+      name: 'place_bets', arguments: { profile: 'alice', bets: ['alice Home vs Away FC=2:1x'] },
+    }))).toMatch(/invalid result/i);
     expect(posts).toEqual([]);
 
     // These calls arrive at once. Even when the runtime serializes network work,
