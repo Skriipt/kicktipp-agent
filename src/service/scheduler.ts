@@ -191,31 +191,33 @@ export class DeadlineScheduler {
     channel: NotificationChannel,
     payload: NotificationPayload,
     keys: { key: string; expiresAt: number }[],
-    now: number,
   ): Promise<void> {
     try {
       await this.send(channel, payload);
     } catch (error) {
+      // Retry-After starts when the provider responds, even after a slow send.
+      const failedAt = this.clock().getTime();
       for (const { key, expiresAt } of keys) {
         const failures = Math.min((this.state.deliveries[key]?.failures ?? 0) + 1, 8);
         const delay = Math.max(
           this.interval * Math.min(2 ** (failures - 1), 8),
           error instanceof NotificationError ? error.retryAfterMs ?? 0 : 0,
         );
-        this.state.deliveries[key] = { failures, expiresAt, nextAttemptAt: now + delay };
+        this.state.deliveries[key] = { failures, expiresAt, nextAttemptAt: failedAt + delay };
       }
       if (!this.snapshot.failedChannels.includes(channel.id)) this.snapshot.failedChannels.push(channel.id);
       this.save();
       return;
     }
+    const sentAt = this.clock().getTime();
     for (const { key, expiresAt } of keys) {
-      this.state.deliveries[key] = { expiresAt, sentAt: now, failures: 0 };
+      this.state.deliveries[key] = { expiresAt, sentAt, failures: 0 };
     }
     this.save();
     this.snapshot.deliveredCount++;
   }
 
-  private async alert(kind: 'auth_required' | 'check_failed', now: number): Promise<void> {
+  private async alert(kind: 'auth_required' | 'check_failed'): Promise<void> {
     const payload: NotificationPayload = {
       event: 'service_error', code: kind,
       summary: kind === 'auth_required'
@@ -223,24 +225,34 @@ export class DeadlineScheduler {
         : 'Kicktipp: Die Fristen konnten nicht geprüft werden. Der Dienst versucht es beim nächsten Prüfintervall erneut. Status mit „docker compose exec kicktipp node dist/service/main.js status“ prüfen.',
     };
     for (const channel of this.channels) {
+      const now = this.clock().getTime();
       const key = `alert:${hash([channel, kind])}`;
-      if (this.ready(key, now, true)) await this.deliver(channel, payload, [{ key, expiresAt: now + 7 * DAY }], now);
+      if (this.ready(key, now, true)) await this.deliver(channel, payload, [{ key, expiresAt: now + 7 * DAY }]);
     }
   }
 
-  private async remindBonus(report: DeadlineReport, channel: NotificationChannel): Promise<void> {
+  private async remind<T extends DeadlineMatch | DeadlineBonusQuestion>(
+    report: DeadlineReport,
+    channel: NotificationChannel,
+    items: T[],
+    message: (pending: T[], hours: number) => NotificationPayload,
+  ): Promise<void> {
     const now = this.clock().getTime();
-    const groups = new Map<number, { question: DeadlineBonusQuestion; key: string; expiresAt: number }[]>();
+    const groups = new Map<number, { item: T; key: string; deadline: number; expiresAt: number }[]>();
     const seen = new Set<string>();
-    for (const question of report.bonusQuestions ?? []) {
-      if (!question.editable || question.missingAnswers <= 0 || !question.deadline) continue;
-      const deadline = Date.parse(question.deadline);
+    for (const item of items) {
+      const printed = 'kickoff' in item ? item.kickoff : item.deadline;
+      if (!printed) continue;
+      const deadline = Date.parse(printed);
       const remaining = deadline - now;
       if (!Number.isFinite(deadline) || remaining <= 0) continue;
-      const window = this.windows.find((hours) => remaining <= hours * 3600_000);
+      // Use only the most urgent crossed window, including on first boot.
+      const window = this.windows.find(hours => remaining <= hours * 3600_000);
       if (window === undefined) continue;
-      // Preserve existing fixture keys; bonus identities live in their own namespace.
-      const key = hash(['bonus', channel, report.community, question.id, question.deadline, window]);
+      // Keep the persisted identities compatible across upgrades.
+      const key = 'kickoff' in item
+        ? hash([channel, report.community, item.home, item.away, printed, window])
+        : hash(['bonus', channel, report.community, item.id, printed, window]);
       if (seen.has(key)) continue;
       seen.add(key);
       if (!this.ready(key, now)) {
@@ -250,20 +262,19 @@ export class DeadlineScheduler {
         continue;
       }
       const group = groups.get(window) ?? [];
-      group.push({ question, key, expiresAt: deadline + 7 * DAY });
+      group.push({ item, key, deadline, expiresAt: deadline + 7 * DAY });
       groups.set(window, group);
     }
     for (const [window, entries] of groups) {
+      // A previous batch may have taken the last seconds before kickoff.
       const deliveryTime = this.clock().getTime();
-      // Earlier provider calls may have consumed the remaining time.
-      const pending = entries.filter(({ question }) => Date.parse(question.deadline!) > deliveryTime);
+      const pending = entries.filter(entry => entry.deadline > deliveryTime);
       if (!pending.length) continue;
-      const bonusQuestions = pending.map(({ question }) => question);
       await this.deliver(channel, {
-        event: 'missing_bonus', community: report.community, matchday: report.matchday,
-        timeZone: report.timeZone, checkedAt: report.now, warnHours: window, bonusQuestions,
-        summary: bonusReminderSummary(report, bonusQuestions, window),
-      }, pending, deliveryTime);
+        community: report.community, matchday: report.matchday,
+        timeZone: report.timeZone, checkedAt: report.now, warnHours: window,
+        ...message(pending.map(entry => entry.item), window),
+      }, pending);
     }
   }
 
@@ -286,7 +297,7 @@ export class DeadlineScheduler {
       } catch (error) {
         const kind = error instanceof AuthError || error instanceof SessionOnlyExpiredError ? 'auth_required' : 'check_failed';
         this.snapshot.lastError = kind;
-        await this.alert(kind, now);
+        await this.alert(kind);
         return;
       }
       const readableReports = reports.filter((report) => !report.readError);
@@ -300,7 +311,7 @@ export class DeadlineScheduler {
         : reports.some((report) => report.readError || report.bonusCheckFailed) ? 'check_failed' : null;
       if (readFailure) {
         this.snapshot.lastError = readFailure;
-        await this.alert(readFailure, now);
+        await this.alert(readFailure);
       } else {
         this.snapshot.lastSuccess = this.clock().toISOString();
         for (const key of Object.keys(this.state.deliveries)) {
@@ -309,42 +320,15 @@ export class DeadlineScheduler {
       }
       this.save();
       for (const report of readableReports) {
-        // Refresh time after a potentially slow read or another group's delivery.
-        const deliveryTime = this.clock().getTime();
+        const missing = report.matches.filter(match => match.needsBet && !match.closed);
+        const incomplete = (report.bonusQuestions ?? []).filter(question => question.editable && question.missingAnswers > 0);
         for (const channel of this.channels) {
-          const groups = new Map<number, { match: DeadlineMatch; key: string; expiresAt: number }[]>();
-          const seen = new Set<string>();
-          for (const match of report.matches) {
-            if (!match.needsBet || match.closed || !match.kickoff) continue;
-            const kickoff = Date.parse(match.kickoff);
-            const remaining = kickoff - deliveryTime;
-            if (!Number.isFinite(kickoff) || remaining <= 0) continue;
-            // At first boot send the most urgent crossed window, not every overdue window.
-            const window = this.windows.find((hours) => remaining <= hours * 3600_000);
-            if (window === undefined) continue;
-            const key = hash([channel, report.community, match.home, match.away, match.kickoff, window]);
-            if (seen.has(key)) continue;
-            if (!this.ready(key, deliveryTime)) {
-              // Waiting for a retry is still degraded, including after a restart.
-              if (this.state.deliveries[key]?.failures && !this.snapshot.failedChannels.includes(channel.id)) {
-                this.snapshot.failedChannels.push(channel.id);
-              }
-              continue;
-            }
-            seen.add(key);
-            const group = groups.get(window) ?? [];
-            group.push({ match, key, expiresAt: kickoff + 7 * DAY });
-            groups.set(window, group);
-          }
-          for (const [window, entries] of groups) {
-            const matches = entries.map((entry) => entry.match);
-            await this.deliver(channel, {
-              event: 'missing_tips', community: report.community, matchday: report.matchday,
-              timeZone: report.timeZone, checkedAt: report.now, warnHours: window, matches,
-              summary: reminderSummary(report, matches, window),
-            }, entries, deliveryTime);
-          }
-          await this.remindBonus(report, channel);
+          await this.remind(report, channel, missing, (matches, hours) => ({
+            event: 'missing_tips', matches, summary: reminderSummary(report, matches, hours),
+          }));
+          await this.remind(report, channel, incomplete, (bonusQuestions, hours) => ({
+            event: 'missing_bonus', bonusQuestions, summary: bonusReminderSummary(report, bonusQuestions, hours),
+          }));
         }
       }
       if (this.snapshot.failedChannels.length) this.snapshot.lastError = 'delivery_failed';
