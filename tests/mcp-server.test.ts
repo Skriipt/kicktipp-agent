@@ -12,10 +12,8 @@ import { createServer } from 'node:http';
  */
 function callServer(requests: object[], env: Record<string, string> = {}, entry: string | string[] = 'dist/server.js'): Promise<any[]> {
   return new Promise((resolve, reject) => {
-    const childEnv = { ...process.env, ...env };
-    if (env.HOME && env.USERPROFILE === undefined) childEnv.USERPROFILE = env.HOME;
-    const child = spawn('node', typeof entry === 'string' ? [entry] : entry, {
-      env: childEnv,
+    const child = spawn(process.execPath, typeof entry === 'string' ? [entry] : entry, {
+      env: { USERPROFILE: env.HOME, KICKTIPP_BASE_URL: 'http://127.0.0.1:1', ...env },
       stdio: ['pipe', 'pipe', 'ignore'],
     });
     const pending = new Set(requests.flatMap((request) => 'id' in request ? [request.id] : []));
@@ -23,8 +21,10 @@ function callServer(requests: object[], env: Record<string, string> = {}, entry:
     let buffer = '';
     const timeout = setTimeout(() => {
       child.kill('SIGKILL');
-      reject(new Error(`MCP server timed out waiting for response IDs: ${[...pending].join(', ')}`));
-    }, 4_000);
+      reject(new Error(pending.size
+        ? `MCP server timed out waiting for response IDs: ${[...pending].join(', ')}`
+        : 'MCP server did not exit after stdin closed.'));
+    }, 10_000);
     child.stdout.on('data', (chunk) => {
       buffer += String(chunk);
       let newline: number;
@@ -49,9 +49,10 @@ function callServer(requests: object[], env: Record<string, string> = {}, entry:
       if (!pending.size) child.stdin.end();
     });
     child.on('error', (error) => { clearTimeout(timeout); reject(error); });
-    child.on('close', () => {
+    child.on('close', code => {
       clearTimeout(timeout);
       if (pending.size) reject(new Error(`MCP server exited before response IDs: ${[...pending].join(', ')}`));
+      else if (code !== 0) reject(new Error(`MCP server exited with code ${code}.`));
       else resolve(messages);
     });
     child.stdin.write(requests.map((r) => JSON.stringify(r)).join('\n') + '\n');
@@ -81,7 +82,8 @@ beforeAll(() => {
   );
 });
 
-describe('the MCP server as a client sees it', () => {
+// The outer timeout also covers local fixture setup and process teardown.
+describe('the MCP server as a client sees it', { timeout: 20_000 }, () => {
   it('starts through an npm-style symlink and lists configured tools without contacting Kicktipp', async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'kicktipp-mcp-linked-'));
     let requests = 0;
@@ -141,7 +143,7 @@ describe('the MCP server as a client sees it', () => {
         notifications: { channels: [], warnHours: [], everyMinutes: 15 },
       })),
     }));
-    const env = { HOME: directory, KICKTIPP_SERVICE_CONFIG: configFile, KICKTIPP_DATA_DIR: directory,
+    const env = { HOME: directory, USERPROFILE: directory, KICKTIPP_SERVICE_CONFIG: configFile, KICKTIPP_DATA_DIR: directory,
       KICKTIPP_PROFILE: '', KICKTIPP_BASE_URL: 'http://127.0.0.1:1', NODE_OPTIONS: `--import=${guard}` };
     try {
       // Seed each real on-disk cache using the compiled identity/path functions.
@@ -154,7 +156,7 @@ describe('the MCP server as a client sees it', () => {
           applyServiceConfig(profileServiceConfig(config, profile), profile.id);
           new CacheStore(profile.account.community).write('rules', [{type:'heading', text:profile.name}]);
         }
-      `], { env: { ...process.env, ...env }, encoding: 'utf8' });
+      `], { env, encoding: 'utf8' });
       const call = (id: number, name: string, args: object) => ({
         jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args },
       });
@@ -206,7 +208,7 @@ describe('the MCP server as a client sees it', () => {
     const env = { HOME: home, USERPROFILE: home, KICKTIPP_BASE_URL: `http://127.0.0.1:${port}` };
     const session = execFileSync(process.execPath, ['--input-type=module', '-e',
       "import {sessionFile} from './dist/config.js'; process.stdout.write(sessionFile());"],
-    { env: { ...process.env, ...env }, encoding: 'utf8' });
+    { env, encoding: 'utf8' });
     fs.writeFileSync(session, '{"cookies":[]}');
     try {
       const messages = await callServer([INIT, ...[2, 3].map((day) => ({
@@ -225,10 +227,13 @@ describe('the MCP server as a client sees it', () => {
     }
   }, 15_000);
 
-  it('lists every tool with an input and output schema', async () => {
-    const messages = await callServer([INIT, { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }], {
-      HOME: home,
-    });
+  it('advertises tool schemas and resource templates and serves structured status', async () => {
+    const messages = await callServer([
+      INIT,
+      { jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} },
+      { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'get_status', arguments: {} } },
+      { jsonrpc: '2.0', id: 4, method: 'resources/templates/list', params: {} },
+    ], { HOME: home });
     const tools = messages.find((m) => m.id === 2)?.result?.tools ?? [];
     expect(tools.length).toBeGreaterThan(20);
     const names = tools.map((tool: { name: string }) => tool.name);
@@ -239,14 +244,8 @@ describe('the MCP server as a client sees it', () => {
       expect(tool, `${tool.name} output`).toHaveProperty('outputSchema');
       expect(tool.description?.length ?? 0).toBeGreaterThan(20);
     }
-  });
 
-  it('answers a tool call with both text and structured content', async () => {
-    const messages = await callServer(
-      [INIT, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'get_status', arguments: {} } }],
-      { HOME: home },
-    );
-    const result = messages.find((m) => m.id === 2)?.result;
+    const result = messages.find(m => m.id === 3)?.result;
     expect(result.isError).toBeFalsy();
     expect(result.content[0].type).toBe('text');
     // Text stays parseable on its own for clients that ignore structure.
@@ -256,36 +255,13 @@ describe('the MCP server as a client sees it', () => {
     expect(result.structuredContent.data.setup_instructions).toBeNull();
     expect(result.structuredContent.data).not.toHaveProperty('setup_url');
     expect(result.structuredContent.data).not.toHaveProperty('password');
-  });
 
-  it('offers the cached-data resources', async () => {
-    const messages = await callServer(
-      [INIT, { jsonrpc: '2.0', id: 2, method: 'resources/templates/list', params: {} }],
-      { HOME: home },
-    );
-    const templates = messages.find((m) => m.id === 2)?.result?.resourceTemplates ?? [];
+    const templates = messages.find(m => m.id === 4)?.result?.resourceTemplates ?? [];
     expect(templates.map((t: { uriTemplate: string }) => t.uriTemplate)).toEqual([
       'kicktipp://{community}/rules',
       'kicktipp://{community}/leaderboard/{matchday}',
       'kicktipp://{community}/schedule/{matchday}',
     ]);
-  });
-
-  it('reports an empty cache from a resource instead of going to the network', async () => {
-    const messages = await callServer(
-      [
-        INIT,
-        {
-          jsonrpc: '2.0',
-          id: 2,
-          method: 'resources/read',
-          params: { uri: 'kicktipp://mycomm/schedule/7' },
-        },
-      ],
-      { HOME: home, KICKTIPP_DATA_DIR: path.join(home, 'empty-cache') },
-    );
-    const payload = JSON.parse(messages.find((m) => m.id === 2).result.contents[0].text);
-    expect(payload.error).toBe('not_cached');
   });
 
   it('hides the mutating tools in read-only mode', async () => {
@@ -302,16 +278,21 @@ describe('the MCP server as a client sees it', () => {
     expect(names).toContain('get_status');
   });
 
-  it('rejects resources for a different community instead of relabelling the active pool', async () => {
-    const uris = ['kicktipp://another-pool/rules', 'kicktipp://another-pool/leaderboard/7', 'kicktipp://another-pool/schedule/7'];
+  it('distinguishes cache misses from requests for the wrong community', async () => {
+    const resources = [
+      ['kicktipp://mycomm/schedule/7', 'not_cached'],
+      ['kicktipp://another-pool/rules', 'community_mismatch'],
+      ['kicktipp://another-pool/leaderboard/7', 'community_mismatch'],
+      ['kicktipp://another-pool/schedule/7', 'community_mismatch'],
+    ];
     const messages = await callServer([
       INIT,
-      ...uris.map((uri, index) => ({ jsonrpc: '2.0', id: index + 2, method: 'resources/read', params: { uri } })),
-    ], { HOME: home, KICKTIPP_DATA_DIR: path.join(home, 'resource-scope') });
-    for (let index = 0; index < uris.length; index++) {
-      const contents = messages.find((m) => m.id === index + 2).result.contents;
-      expect(contents[0].uri).toBe(uris[index]);
-      expect(JSON.parse(contents[0].text)).toMatchObject({ error: 'community_mismatch' });
+      ...resources.map(([uri], index) => ({ jsonrpc: '2.0', id: index + 2, method: 'resources/read', params: { uri } })),
+    ], { HOME: home, KICKTIPP_DATA_DIR: path.join(home, 'empty-cache') });
+    for (const [index, [uri, error]] of resources.entries()) {
+      const contents = messages.find(m => m.id === index + 2).result.contents;
+      expect(contents[0].uri).toBe(uri);
+      expect(JSON.parse(contents[0].text)).toMatchObject({ error });
     }
   });
 

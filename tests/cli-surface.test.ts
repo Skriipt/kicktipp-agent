@@ -12,17 +12,13 @@ function runCli(args: string[], entry = 'dist/index.js', extraEnv: Record<string
     encoding: 'utf8',
     timeout: 10_000,
     env: {
-      ...process.env,
       HOME: home,
       USERPROFILE: home,
       KICKTIPP_CONFIG_DIR: path.join(home, 'config'),
       KICKTIPP_DATA_DIR: path.join(home, 'data'),
       KICKTIPP_SERVICE_CONFIG: path.join(home, 'service.json'),
       KICKTIPP_LANG: 'en',
-      KICKTIPP_PROFILE: '',
-      KICKTIPP_EMAIL: '',
-      KICKTIPP_PASSWORD: '',
-      KICKTIPP_COMMUNITY: '',
+      KICKTIPP_BASE_URL: 'http://127.0.0.1:1',
       ...extraEnv,
     },
   });
@@ -96,7 +92,7 @@ describe('the service-oriented CLI', () => {
           appendAudit({ at: new Date().toISOString(), source:'mcp:place_bets', community:profile.account.community,
             matchday:1, kind:'match', dryRun:false, outcome:'submitted', bets:[{fixture:profile.id, bet:'2:1', previous:null}] });
         }
-      `], { env: { ...process.env, ...env }, encoding: 'utf8' });
+      `], { env, encoding: 'utf8' });
       const direct = 'dist/index.js';
       const service = 'dist/service/main.js';
       const listed = runCli(['profiles', '--json'], service, env);
