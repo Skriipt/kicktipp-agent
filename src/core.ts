@@ -30,6 +30,7 @@ import {
 } from './helpers/match-date.js';
 import { appendAudit, submitAudited, type AuditBet, type BetSource } from './audit/log.js';
 import { submitVerified, type SubmissionTarget } from './submission.js';
+import { enabledOptions, selectedOptions } from './http/select.js';
 import { assertReadable } from './http/response.js';
 
 // ── Errors ─────────────────────────────────────────────────────────
@@ -703,7 +704,7 @@ async function placeBetsUnlocked(
     at: new Date().toISOString(),
     source,
     community,
-    matchday: matchday ?? null,
+    matchday: matchday ?? spieltagIndexFromPage($) ?? null,
     kind: 'match' as const,
     dryRun: !submit,
     bets: audited,
@@ -737,18 +738,22 @@ async function fetchBonusQuestionsUnlocked(page: Page, community: string): Promi
     if (cols.length < 3) return;
     const question = $(cols[1]).text().trim();
     const selectEls = $(cols[2]).find('select');
-    if (!selectEls.length) return;
-    const selects: BonusQuestion['selects'][0][] = [];
+    if (!selectEls.not('[disabled], fieldset[disabled] select').length) return;
+    const selects: BonusQuestion['selects'] = [];
     selectEls.each((__, sel) => {
-      const name = $(sel).attr('name')!;
+      const select = $(sel);
+      // A locked slot still counts towards the ranking length. Dropping it
+      // could turn a partial update into an unintended full replacement.
+      const name = select.attr('name') ?? '';
+      const chosen = selectedOptions(select);
+      const selected = chosen.length ? chosen.attr('value') ?? chosen.text() : '-1';
       const options: BonusQuestionOption[] = [];
-      let selected = '-1';
-      $(sel).find('option').each((___, opt) => {
-        const value = $(opt).attr('value') || '';
-        const text = $(opt).text().trim();
-        if (value !== '-1') options.push({ value, text });
-        if ($(opt).attr('selected') !== undefined) selected = value;
-      });
+      if (name && !select.is('[disabled], fieldset[disabled] select')) {
+        enabledOptions(select).each((___, opt) => {
+          const value = $(opt).attr('value') ?? $(opt).text();
+          if (!isEmptyBonusSlot(value)) options.push({ value, text: $(opt).text().trim() });
+        });
+      }
       selects.push({ name, options, selected });
     });
     questions.push({ question, selects });
@@ -797,16 +802,12 @@ async function fetchBonusBetsUnlocked(page: Page, community: string): Promise<Bo
     if (selectEls.length) {
       const answers: string[] = [];
       selectEls.each((__, sel) => {
-        let chosen = '';
-        $(sel).find('option').each((___, opt) => {
-          const value = $(opt).attr('value') || '';
-          if ($(opt).attr('selected') !== undefined && value !== '-1') {
-            chosen = $(opt).text().trim();
-          }
-        });
-        if (chosen) answers.push(chosen);
+        const chosen = selectedOptions($(sel));
+        const value = chosen.attr('value') ?? chosen.text();
+        if (!isEmptyBonusSlot(value)) answers.push(chosen.text().trim());
       });
-      out.push({ question, answers, editable: true });
+      const editable = selectEls.not('[disabled], fieldset[disabled] select').length > 0;
+      out.push({ question, answers, editable });
       return;
     }
 
@@ -845,9 +846,11 @@ function bonusAnswerSlots(
   answerCount: number,
 ): number[] {
   if (answerCount === selects.length) return selects.map((_, i) => i);
-  const empty = selects.flatMap((s, i) => (isEmptyBonusSlot(s.selected) ? [i] : []));
-  if (empty.length >= answerCount) return empty.slice(0, answerCount);
-  return selects.map((_, i) => i).slice(0, answerCount);
+  const empty = selects.flatMap((s, i) => (s.options.length && isEmptyBonusSlot(s.selected) ? [i] : []));
+  if (empty.length < answerCount) {
+    throw new Error(`Only ${empty.length} empty ranking slots left. Provide all ${selects.length} answers to replace the ranking.`);
+  }
+  return empty.slice(0, answerCount);
 }
 
 export async function placeBonusBets(
@@ -871,26 +874,26 @@ async function placeBonusBetsUnlocked(
   const questions = await fetchBonusQuestionsUnlocked(page, community);
   if (!questions.length) throw new Error('No editable bonus questions found.');
 
-  const argsByQuestion = new Map<string, string[]>();
+  const argsByQuestion = new Map<string, { question: string; answers: string[] }>();
   for (const arg of bets) {
     const { question, answer } = parseBonusBetArg(arg);
     const key = question.toLowerCase();
-    if (!argsByQuestion.has(key)) argsByQuestion.set(key, []);
-    argsByQuestion.get(key)!.push(answer);
+    const group = argsByQuestion.get(key) ?? { question, answers: [] };
+    group.answers.push(answer);
+    argsByQuestion.set(key, group);
   }
 
   const placed: PlacedBonusBet[] = [];
   const targets: SubmissionTarget[] = [];
 
-  for (const [key, answers] of argsByQuestion) {
-    const q = questions.find((qq) => qq.question.toLowerCase() === key);
-    if (!q) {
-      const requested = bets.find((arg) => parseBonusBetArg(arg).question.toLowerCase() === key);
-      const label = requested ? parseBonusBetArg(requested).question : key;
-      const available = questions.map((qq) => qq.question).join(', ');
-      throw new Error(`No bonus question found matching: "${label}". Available: ${available}`);
+  for (const [key, { question, answers }] of argsByQuestion) {
+    const matches = questions.filter(q => q.question.toLowerCase() === key);
+    if (!matches.length) {
+      const available = questions.map(q => q.question).join(', ');
+      throw new Error(`No bonus question found matching: "${question}". Available: ${available}`);
     }
-
+    if (matches.length > 1) throw new Error(`Ambiguous bonus question: "${question}"`);
+    const q = matches[0];
     if (answers.length > q.selects.length) {
       throw new Error(`Too many answers for "${q.question}": got ${answers.length}, max ${q.selects.length}`);
     }
@@ -903,7 +906,9 @@ async function placeBonusBetsUnlocked(
 
     for (let a = 0; a < answers.length; a++) {
       const select = q.selects[slots[a]];
-      const option = select.options.find((o) => o.text.toLowerCase() === answers[a].toLowerCase());
+      const options = select.options.filter(o => o.text.toLowerCase() === answers[a].toLowerCase());
+      if (options.length > 1) throw new Error(`Ambiguous option "${answers[a]}" for "${q.question}"`);
+      const option = options[0];
       if (!option) {
         const available = select.options.map((o) => o.text).join(', ');
         throw new Error(`No option "${answers[a]}" for question "${q.question}". Available: ${available}`);
@@ -1260,7 +1265,7 @@ async function placeBetsForMemberUnlocked(
     at: new Date().toISOString(),
     source,
     community,
-    matchday: matchday ?? null,
+    matchday: matchday ?? spieltagIndexFromPage($) ?? null,
     kind: 'match' as const,
     dryRun: !submit,
     bets: audited,

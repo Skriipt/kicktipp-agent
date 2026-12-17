@@ -1,8 +1,16 @@
 import readline from 'readline';
-import { Page } from './browser.js';
+import { InvalidArgumentError } from 'commander';
+import { Page, getCommunities } from './browser.js';
 import { loadCommunity, saveCommunity } from './config.js';
-import { getCommunities } from './browser.js';
 import { t } from './i18n/index.js';
+
+export function parseMatchday(value: string): number {
+  const matchday = Number(value);
+  if (!/^\d+$/.test(value) || matchday < 1 || matchday > 34) {
+    throw new InvalidArgumentError('Matchday must be a whole number from 1 to 34.');
+  }
+  return matchday;
+}
 
 export const ask = (question: string): Promise<string> => {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout });

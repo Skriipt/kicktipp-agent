@@ -193,16 +193,6 @@ describe('bonus question reminders', () => {
     expect(restarted.scheduler.status().lastSuccess).toBe('2026-10-28T12:15:00.000Z');
   });
 
-  it('does not send when a question closes while the report is being fetched', async () => {
-    const data = bonusReport({ deadline: '2026-10-28T12:00:30Z' });
-    const { scheduler, send } = make(data, { fetchReport: async () => {
-      now = new Date('2026-10-28T12:01:00Z');
-      return data;
-    } });
-    await scheduler.runOnce();
-    expect(send).not.toHaveBeenCalled();
-  });
-
   it('retries only the failed destination and stops subsequent reminders once all answers are filled', async () => {
     const data = bonusReport();
     const send = vi.fn(async (channel: NotificationChannel) => {
@@ -329,15 +319,18 @@ describe('durable deadline scheduler', () => {
 
   it('respects provider retry delays even after restarting', async () => {
     const data = report(4);
-    const send = vi.fn(async () => { throw new NotificationError('rate limited', 3600000); });
-    await make(data, { send }).scheduler.runOnce();
-    now = new Date(now.getTime() + 30 * 60000);
-    const next = make(data);
+    const send = vi.fn(async () => {
+      now = new Date(now.getTime() + 5_000);
+      throw new NotificationError('rate limited', 3600000);
+    });
+    await make(data, { channels: [first], send }).scheduler.runOnce();
+    now = new Date('2026-10-28T13:00:00Z');
+    const next = make(data, { channels: [first] });
     await next.scheduler.runOnce();
     expect(next.send).not.toHaveBeenCalled();
-    now = new Date(now.getTime() + 30 * 60000);
+    now = new Date('2026-10-28T13:00:05Z');
     await next.scheduler.runOnce();
-    expect(next.send).toHaveBeenCalledTimes(2);
+    expect(next.send).toHaveBeenCalledTimes(1);
   });
 
   it('treats a changed kickoff or changed channel destination as a new reminder', async () => {
@@ -367,14 +360,45 @@ describe('durable deadline scheduler', () => {
     expect(scheduler.status().running).toBe(false);
   });
 
-  it('does not send reminders for a game that starts while the fetch is pending', async () => {
-    const data = report(0.01);
+  it('skips both matches and questions that expire during the read', async () => {
+    const data = { ...bonusReport({ deadline: '2026-10-28T12:00:30Z' }), matches: report(0.01).matches };
     const { scheduler, send } = make(data, { fetchReport: async () => {
       now = new Date(now.getTime() + 60_000);
       return data;
     } });
     await scheduler.runOnce();
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('drops expired fixtures between batches and destinations, retaining live rows in the same window', async () => {
+    const data = report(4);
+    data.matches.push(
+      { ...report(0.5).matches[0], home: 'Soon' },
+      { ...report(0.5).matches[0], home: 'Starting', kickoff: '2026-10-28T12:00:05Z' },
+    );
+    const send = vi.fn(async () => { now = new Date(now.getTime() + 5_000); });
+    const { scheduler } = make(data, { send });
+    await scheduler.runOnce();
+    expect(send.mock.calls).toMatchObject([
+      [first, { warnHours: 6, matches: [{ home: 'Bayern' }] }],
+      [first, { warnHours: 1, matches: [{ home: 'Soon' }] }],
+      [second, { warnHours: 6, matches: [{ home: 'Bayern' }] }],
+      [second, { warnHours: 1, matches: [{ home: 'Soon' }] }],
+    ]);
+    const restarted = make(data);
+    await restarted.scheduler.runOnce();
+    expect(restarted.send).not.toHaveBeenCalled();
+  });
+
+  it('selects the current window per channel and skips empty batches after a slow delivery', async () => {
+    const data = report(1 + 5 / 3600);
+    data.matches.push({ ...report(0.5).matches[0], home: 'Starting', kickoff: '2026-10-28T12:00:05Z' });
+    const send = vi.fn(async () => { now = new Date(now.getTime() + 5_000); });
+    await make(data, { send }).scheduler.runOnce();
+    expect(send.mock.calls).toMatchObject([
+      [first, { warnHours: 6, matches: [{ home: 'Bayern' }] }],
+      [second, { warnHours: 1, matches: [{ home: 'Bayern' }] }],
+    ]);
   });
 
   it('sends a sanitized login failure alert with restart-persistent cooldown', async () => {

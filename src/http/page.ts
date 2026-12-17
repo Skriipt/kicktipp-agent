@@ -3,6 +3,7 @@ import type { AnyNode, Element } from 'domhandler';
 import fs from 'fs';
 import path from 'path';
 import { urlBase, getAlternateUrls } from '../url.js';
+import { enabledOptions, selectedOptions } from './select.js';
 import { CookieJar } from './cookie-jar.js';
 
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
@@ -241,9 +242,9 @@ export class Page {
     const $ = this.dom();
     const select = this.find(selector);
     if (!select.length) throw new Error(`Select not found: ${selector}`);
-    const option = select
-      .find('option')
-      .filter((_, el) => ($(el).attr('value') || '') === value)
+    if (select.is('[disabled], fieldset[disabled] select')) throw new Error(`Disabled select: ${selector}`);
+    const option = enabledOptions(select)
+      .filter((_, el) => ($(el).attr('value') ?? $(el).text()) === value)
       .first();
     if (!option.length) {
       throw new Error(`Option value "${value}" not found for ${selector}`);
@@ -327,11 +328,8 @@ export class Page {
       }
 
       if (tag === 'select') {
-        let selected = el.find('option[selected]');
-        if (!selected.length && el.attr('multiple') === undefined) {
-          selected = el.find('option').first();
-        }
-        selected.each((__, option) => {
+        if (el.parents('fieldset[disabled]').length) return;
+        selectedOptions(el).each((__, option) => {
           const opt = $(option);
           body.append(name, opt.attr('value') ?? opt.text());
         });

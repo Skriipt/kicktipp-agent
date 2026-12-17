@@ -1,8 +1,8 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity } from '../shared.js';
+import { ensureCommunity, parseMatchday } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
-import { emitJson, setJsonMode, widest } from '../helpers/output.js';
+import { emitJson, widest } from '../helpers/output.js';
 import { localizeMatchDates, localizePrintedDate } from '../helpers/match-date.js';
 import { fetchBets, type BetMatch } from '../core.js';
 import { buildDeadlineReport, urgencyWarning } from '../analytics/deadline.js';
@@ -34,10 +34,9 @@ export function registerBetsCommand(program: Command): void {
   program
     .command('bets')
     .description(t('cmd.bets.description'))
-    .option('--matchday <n>', t('opt.matchday'), parseInt)
+    .option('--matchday <n>', t('opt.matchday'), parseMatchday)
     .option('--json', t('opt.json'))
     .action(async (opts) => {
-      if (opts.json) setJsonMode(true);
       const page = await launchBrowser();
       try {
         const community = await ensureCommunity(page);

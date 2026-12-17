@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
 import { ensureCommunity } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
-import { emitJson, setJsonMode, widest } from '../helpers/output.js';
+import { emitJson, widest } from '../helpers/output.js';
 import { fetchOverview, OVERVIEW_VIEW_OPTIONS, type OverviewData } from '../core.js';
 import { t } from '../i18n/index.js';
 
@@ -35,7 +35,6 @@ export function registerOverviewCommand(program: Command): void {
     .option('--view <value>', t('cmd.overview.optionView', { views: OVERVIEW_VIEW_OPTIONS.join(', ') }), 'matchday-points')
     .option('--json', t('opt.json'))
     .action(async (opts) => {
-      if (opts.json) setJsonMode(true);
       const page = await launchBrowser();
       try {
         const community = await ensureCommunity(page);

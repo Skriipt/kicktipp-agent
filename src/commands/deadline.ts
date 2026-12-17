@@ -1,8 +1,8 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity } from '../shared.js';
+import { ensureCommunity, parseMatchday } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
-import { emitJson, setJsonMode } from '../helpers/output.js';
+import { emitJson } from '../helpers/output.js';
 import { fetchBets } from '../core.js';
 import { buildDeadlineReport, type DeadlineReport } from '../analytics/deadline.js';
 import { humanDelta } from '../helpers/match-date.js';
@@ -57,7 +57,7 @@ export function registerDeadlineCommand(program: Command): void {
   program
     .command('deadline')
     .description(t('cmd.deadline.description'))
-    .option('--matchday <n>', t('opt.matchday'), parseInt)
+    .option('--matchday <n>', t('opt.matchday'), parseMatchday)
     .option(
       '--warn-hours <n>',
       t('opt.warnHours'),
@@ -69,7 +69,6 @@ export function registerDeadlineCommand(program: Command): void {
     )
     .option('--json', t('opt.json'))
     .action(async (opts) => {
-      if (opts.json) setJsonMode(true);
       const page = await launchBrowser();
       try {
         const community = await ensureCommunity(page);

@@ -84,17 +84,17 @@ describe('form serialization', () => {
     expect(fields(req).get('team')).toBe('1');
   });
 
-  it('respects an explicitly selected option', async () => {
+  it('uses the last marked option of a single select', async () => {
     const req = await submit(`
       <form method="post" action="/c/form">
         <select name="team">
-          <option value="1">One</option>
+          <option value="1" selected>One</option>
           <option value="2" selected>Two</option>
         </select>
         ${SUBMIT}
       </form>`);
 
-    expect(fields(req).get('team')).toBe('2');
+    expect(fields(req).getAll('team')).toEqual(['2']);
   });
 
   it('sends every selected option of a multiple select', async () => {
