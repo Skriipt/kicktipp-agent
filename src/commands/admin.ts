@@ -1,8 +1,8 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity } from '../shared.js';
+import { ensureCommunity, parseMatchday } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
-import { emitJson, setJsonMode, widest } from '../helpers/output.js';
+import { emitJson, widest } from '../helpers/output.js';
 import { assertWritable } from '../read-only.js';
 import {
   fetchMembers,
@@ -22,7 +22,6 @@ export function registerAdminCommand(program: Command): void {
     .description(t('cmd.admin.members'))
     .option('--json', t('opt.json'))
     .action(async (opts) => {
-      if (opts.json) setJsonMode(true);
       const page = await launchBrowser();
       try {
         const community = await ensureCommunity(page);
@@ -54,10 +53,9 @@ export function registerAdminCommand(program: Command): void {
     .command('bets')
     .description(t('cmd.admin.bets'))
     .argument('<member>', t('cmd.admin.argumentMember'))
-    .option('--matchday <n>', t('opt.matchday'), parseInt)
+    .option('--matchday <n>', t('opt.matchday'), parseMatchday)
     .option('--json', t('opt.json'))
     .action(async (reference: string, opts) => {
-      if (opts.json) setJsonMode(true);
       const page = await launchBrowser();
       try {
         const community = await ensureCommunity(page);
@@ -85,7 +83,7 @@ export function registerAdminCommand(program: Command): void {
     .description(t('cmd.admin.place'))
     .argument('<member>', t('cmd.admin.argumentMember'))
     .argument('<bets...>', t('cmd.admin.argumentBets'))
-    .option('--matchday <n>', t('opt.matchday'), parseInt)
+    .option('--matchday <n>', t('opt.matchday'), parseMatchday)
     .option('--dry-run', t('opt.dryRun'))
     .option('--yes', t('opt.yes'))
     .action(async (reference: string, bets: string[], opts) => {

@@ -2,7 +2,7 @@ import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
 import { ensureCommunity } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
-import { emitJson, setJsonMode, widest } from '../helpers/output.js';
+import { emitJson, widest } from '../helpers/output.js';
 import { fetchTable, type TableTeam } from '../core.js';
 import { t } from '../i18n/index.js';
 
@@ -34,7 +34,6 @@ export function registerTableCommand(program: Command): void {
     .option('--away', t('opt.away'))
     .option('--json', t('opt.json'))
     .action(async (opts) => {
-      if (opts.json) setJsonMode(true);
       const option: 'home' | 'away' | undefined = opts.home ? 'home' : opts.away ? 'away' : undefined;
       const page = await launchBrowser();
       try {

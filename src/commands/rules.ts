@@ -1,8 +1,8 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity } from '../shared.js';
+import { ensureCommunity, parseMatchday } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
-import { emitJson, setJsonMode, widest } from '../helpers/output.js';
+import { emitJson, widest } from '../helpers/output.js';
 import { fetchRules, fetchLeaderboard, fetchMatchdayBets, type RulesSection } from '../core.js';
 import { CacheStore } from '../cache/store.js';
 import { resolveRules } from '../rules/resolve.js';
@@ -77,17 +77,16 @@ export function registerRulesCommand(program: Command): void {
   program
     .command('rules')
     .description(t('cmd.rules.description'))
-    .option('--verify [matchday]', t('cmd.rules.optionVerify'))
+    .option('--verify [matchday]', t('cmd.rules.optionVerify'), parseMatchday)
     .option('--json', t('opt.json'))
     .action(async (opts) => {
-      if (opts.json) setJsonMode(true);
       const page = await launchBrowser();
       try {
         const community = await ensureCommunity(page);
 
         if (opts.verify) {
           const cache = { store: new CacheStore(community) };
-          const matchday = typeof opts.verify === 'string' ? parseInt(opts.verify, 10) : undefined;
+          const matchday = typeof opts.verify === 'number' ? opts.verify : undefined;
           status(t('status.verifyingRules'));
           const rules = await resolveRules(page, community, cache);
           const grid = await fetchMatchdayBets(page, community, matchday, cache);

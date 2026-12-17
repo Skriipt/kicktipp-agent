@@ -1,8 +1,8 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity } from '../shared.js';
+import { ensureCommunity, parseMatchday } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
-import { emitJson, setJsonMode, widest } from '../helpers/output.js';
+import { emitJson, widest } from '../helpers/output.js';
 import { localizeMatchDates, localizePrintedDate } from '../helpers/match-date.js';
 import { fetchSchedule, type ScheduleMatch } from '../core.js';
 import { t } from '../i18n/index.js';
@@ -26,10 +26,9 @@ export function registerScheduleCommand(program: Command): void {
   program
     .command('schedule')
     .description(t('cmd.schedule.description'))
-    .option('--matchday <n>', t('opt.matchday'), parseInt)
+    .option('--matchday <n>', t('opt.matchday'), parseMatchday)
     .option('--json', t('opt.json'))
     .action(async (opts) => {
-      if (opts.json) setJsonMode(true);
       const page = await launchBrowser();
       try {
         const community = await ensureCommunity(page);

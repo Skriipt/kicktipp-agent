@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity } from '../shared.js';
+import { ensureCommunity, parseMatchday } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
 import { syncSeason } from '../cache/sync.js';
 import { t } from '../i18n/index.js';
@@ -10,8 +10,8 @@ export function registerSyncCommand(program: Command): void {
     .command('sync')
     .description(t('cmd.sync.description'))
     .option('--refresh', t('cmd.sync.optionRefresh'))
-    .option('--from <n>', t('cmd.sync.optionFrom'), parseInt)
-    .option('--to <n>', t('cmd.sync.optionTo'), parseInt)
+    .option('--from <n>', t('cmd.sync.optionFrom'), parseMatchday)
+    .option('--to <n>', t('cmd.sync.optionTo'), parseMatchday)
     .action(async (opts) => {
       const page = await launchBrowser();
       try {

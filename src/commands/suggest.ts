@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity, ask, requireCommunity } from '../shared.js';
+import { ensureCommunity, ask, requireCommunity, parseMatchday } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
 import { CacheStore } from '../cache/store.js';
 import { fetchBets, placeBets } from '../core.js';
@@ -66,7 +66,7 @@ export function registerSuggestCommand(program: Command): void {
       '--pin <bet...>',
       t('cmd.suggest.optionPin'),
     )
-    .option('--matchday <n>', t('opt.matchdayCurrent'), parseInt)
+    .option('--matchday <n>', t('opt.matchdayCurrent'), parseMatchday)
     .option('--place', t('cmd.suggest.optionPlace'))
     .option('--replace', t('cmd.suggest.optionReplace'))
     .option('--yes', t('opt.yesScripts'))

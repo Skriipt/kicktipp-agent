@@ -1,7 +1,7 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity } from '../shared.js';
-import { emitJson, setJsonMode } from '../helpers/output.js';
+import { ensureCommunity, parseMatchday } from '../shared.js';
+import { emitJson } from '../helpers/output.js';
 import { fetchBets } from '../core.js';
 import { buildDeadlineReport, urgencyWarning } from '../analytics/deadline.js';
 import { sendNotification, type NotificationPayload } from '../notify/backends.js';
@@ -12,13 +12,12 @@ export function registerNotifyCommand(program: Command): void {
   program
     .command('notify')
     .description(t('cmd.notify.description'))
-    .option('--matchday <n>', t('opt.matchday'), parseInt)
+    .option('--matchday <n>', t('opt.matchday'), parseMatchday)
     .option('--warn-hours <n>', t('opt.warnHours'), parseFloat)
     .option('--force', t('cmd.notify.optionForce'))
     .option('--test', t('cmd.notify.optionTest'))
     .option('--json', t('cmd.notify.optionJson'))
     .action(async (opts) => {
-      if (opts.json) setJsonMode(true);
       const config = resolveServiceProfile(readServiceConfig(), program.opts().profile);
       let payload: NotificationPayload;
       if (opts.test) {

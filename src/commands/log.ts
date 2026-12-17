@@ -1,7 +1,7 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ask, requireCommunity } from '../shared.js';
-import { emitJson, setJsonMode } from '../helpers/output.js';
+import { ask, requireCommunity, parseMatchday } from '../shared.js';
+import { emitJson } from '../helpers/output.js';
 import { readAudit, lastSubmission, auditFile, type AuditRecord } from '../audit/log.js';
 import { placeBets } from '../core.js';
 import { assertWritable } from '../read-only.js';
@@ -29,13 +29,12 @@ export function registerLogCommand(program: Command): void {
   program
     .command('log')
     .description(t('cmd.log.description'))
-    .option('--matchday <n>', t('opt.matchdayOnly'), parseInt)
+    .option('--matchday <n>', t('opt.matchdayOnly'), parseMatchday)
     .option('--all', t('cmd.log.optionAll'))
     .option('--undo', t('cmd.log.optionUndo'))
     .option('--yes', t('opt.yes'))
     .option('--json', t('opt.json'))
     .action(async (opts) => {
-      if (opts.json) setJsonMode(true);
       const community = requireCommunity();
 
       if (opts.undo) {

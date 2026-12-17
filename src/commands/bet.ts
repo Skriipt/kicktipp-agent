@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity } from '../shared.js';
+import { ensureCommunity, parseMatchday } from '../shared.js';
 import { status, statusClear } from '../helpers/spinner.js';
 import { assertWritable } from '../read-only.js';
 import { placeBets, placeBonusBets } from '../core.js';
@@ -11,7 +11,7 @@ export function registerBetCommand(program: Command): void {
     .command('bet')
     .description(t('cmd.bet.description'))
     .argument('<bets...>', t('cmd.bet.argument'))
-    .option('--matchday <n>', t('opt.matchday'), parseInt)
+    .option('--matchday <n>', t('opt.matchday'), parseMatchday)
     .option('--bonus', t('opt.bonusBet'))
     .action(async (bets: string[], opts) => {
       assertWritable('Placing bets');

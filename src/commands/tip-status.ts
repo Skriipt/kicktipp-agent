@@ -1,6 +1,6 @@
 import { Command } from 'commander';
 import { launchBrowser } from '../browser.js';
-import { ensureCommunity } from '../shared.js';
+import { ensureCommunity, parseMatchday } from '../shared.js';
 import { fetchTipStatus, TipStatusKind } from '../tip-status.js';
 import { status, statusClear } from '../helpers/spinner.js';
 
@@ -20,24 +20,8 @@ export function registerTipStatusCommand(program: Command): void {
   program
     .command('tip-status')
     .description('Show who has fully, partially, or not yet tipped')
-    .option('--matchday <n>', 'Matchday number (1-34)')
-    .action(async (opts) => {
-      const matchday =
-        opts.matchday === undefined
-          ? undefined
-          : Number.parseInt(opts.matchday, 10);
-
-      if (
-        matchday !== undefined &&
-        (!Number.isInteger(matchday) || matchday < 1 || matchday > 34)
-      ) {
-        console.error(
-          `The matchday '${opts.matchday}' is not valid, use only 1 to 34!`,
-        );
-        process.exitCode = 1;
-        return;
-      }
-
+    .option('--matchday <n>', 'Matchday number (1-34)', parseMatchday)
+    .action(async ({ matchday }) => {
       const page = await launchBrowser();
       try {
         const community = await ensureCommunity(page);

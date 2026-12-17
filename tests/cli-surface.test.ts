@@ -51,11 +51,22 @@ describe('the service-oriented CLI', () => {
     }
   });
 
-  it('offers notification-only setup and channel tests without the localhost setup flags', () => {
-    expect(cli('setup', '--help').stdout).toContain('--notifications');
-    expect(cli('notify', '--help').stdout).toContain('--test');
-    expect(cli('login', '--help').stdout).not.toContain('--web');
-    expect(cli('bet', '--help').stdout).not.toContain('--tui');
+  it('rejects a partial matchday number before opening a session', () => {
+    const result = runCli(['bet', 'Home vs Away=2:1', '--matchday', '3x'], 'dist/index.js', { KICKTIPP_READ_ONLY: '1' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toMatch(/matchday/i);
+  });
+
+  it.each([
+    ['setup', '--notifications', '--web'],
+    ['notify', '--test', '--web'],
+    ['login', 'login', '--web'],
+    ['bet', '--bonus', '--tui'],
+  ])('documents the supported options for %s', (command, required, removed) => {
+    const result = cli(command, '--help');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain(required);
+    expect(result.stdout).not.toContain(removed);
   });
 
   it('lists service profiles and selects isolated local history through either CLI entry point', () => {
@@ -70,7 +81,7 @@ describe('the service-oriented CLI', () => {
       NODE_OPTIONS: `--import=${guard}` };
     fs.writeFileSync(configFile, JSON.stringify({
       version: 2, server: { token: 'cli-fixture-token-at-least-thirty-two-characters', host: '127.0.0.1', port: 8787, allowedOrigins: [] },
-      profiles: ['alice', 'bob'].map(id => ({
+      profiles: ['alice', 'setup'].map(id => ({
         id, name: id, account: { email: `${id}@example.invalid`, password: 'cli-fixture-password', community: 'shared-pool', site: 'de' },
         readOnly: true, timeZone: 'Europe/Berlin', notifications: { channels: [], warnHours: [], everyMinutes: 15 },
       })),
@@ -86,27 +97,34 @@ describe('the service-oriented CLI', () => {
             matchday:1, kind:'match', dryRun:false, outcome:'submitted', bets:[{fixture:profile.id, bet:'2:1', previous:null}] });
         }
       `], { env: { ...process.env, ...env }, encoding: 'utf8' });
-      for (const entry of ['dist/index.js', 'dist/service/main.js']) {
-        const listed = runCli(['profiles', '--json'], entry, env);
-        expect(listed.status, listed.stderr).toBe(0);
-        expect(JSON.parse(listed.stdout).profiles).toMatchObject([{ id: 'alice' }, { id: 'bob' }]);
-        for (const id of ['alice', 'bob']) {
-          const result = runCli(['--profile', id, 'log', '--json'], entry, env);
-          expect(result.status, result.stderr).toBe(0);
-          const data = JSON.parse(result.stdout);
-          expect(data.community).toBe('shared-pool');
-          expect(data.records).toHaveLength(1);
-          expect(data.records[0].bets[0].fixture).toBe(id);
-        }
-        const fromEnvironment = runCli(['log', '--json'], entry, { ...env, KICKTIPP_PROFILE: 'bob' });
-        expect(fromEnvironment.status, fromEnvironment.stderr).toBe(0);
-        expect(JSON.parse(fromEnvironment.stdout).records[0].bets[0].fixture).toBe('bob');
-        for (const args of [['log', '--json'], ['--profile', 'missing', 'log', '--json']]) {
-          const rejected = runCli(args, entry, env);
-          expect(rejected.status).toBe(1);
-          expect(rejected.stderr + rejected.stdout).toMatch(/profile/i);
-        }
+      const direct = 'dist/index.js';
+      const service = 'dist/service/main.js';
+      const listed = runCli(['profiles', '--json'], service, env);
+      expect(listed.status, listed.stderr).toBe(0);
+      expect(JSON.parse(listed.stdout).profiles).toMatchObject([{ id: 'alice' }, { id: 'setup' }]);
+
+      // Service subcommands delegate to the same CLI. Exercise both entry points
+      // while covering flag precedence, environment selection and a command-like ID.
+      for (const [entry, args, expected] of [
+        [direct, ['--profile', 'alice'], 'alice'],
+        [service, ['--profile', 'setup'], 'setup'],
+        [service, [], 'setup'],
+      ] as const) {
+        const result = runCli([...args, 'log', '--json'], entry, { ...env, KICKTIPP_PROFILE: 'setup' });
+        expect(result.status, result.stderr).toBe(0);
+        const data = JSON.parse(result.stdout);
+        expect(data.community).toBe('shared-pool');
+        expect(data.records).toHaveLength(1);
+        expect(data.records[0].bets[0].fixture).toBe(expected);
       }
+      for (const [entry, args] of [[direct, []], [service, ['--profile', 'missing']]] as const) {
+        const rejected = runCli([...args, 'log', '--json'], entry, env);
+        expect(rejected.status).toBe(1);
+        expect(JSON.parse(rejected.stdout).error).toMatch(/profile/i);
+      }
+      const blocked = runCli(['--profile', 'alice', '--community', 'setup', 'bet', 'Home vs Away=2:1'], direct, env);
+      expect(blocked.status).toBe(1);
+      expect(blocked.stderr).toMatch(/read-only/i);
       expect(fs.existsSync(networkAttempt)).toBe(false);
     } finally { fs.rmSync(configFile, { force: true }); }
   }, 20_000);
